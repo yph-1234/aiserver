@@ -38,13 +38,13 @@ bool Router::route(const HttpRequest &req, HttpResponse *resp)
         return true;
     }
 
-    // 查找动态路由处理器
-    for (const auto &[method, pathRegex, handler] : regexHandlers_)
+    // 查找动态路由处理器       pathRegex：convertToRegex 编译好的 std::regex
+    for (const auto &[method, pathRegex, handler] : regexHandlers_)//const &--只读
     {
         std::smatch match;
         std::string pathStr(req.path());
         // 如果方法匹配并且动态路由匹配，则执行处理器
-        if (method == req.method() && std::regex_match(pathStr, match, pathRegex))
+        if (method == req.method() && std::regex_match(pathStr, match, pathRegex))//声明match用来接收正则匹配结果。
         {
             // Extract path parameters and add them to the request
             HttpRequest newReq(req); // 因为这里需要用这一次所以是可以改的
@@ -56,6 +56,10 @@ bool Router::route(const HttpRequest &req, HttpResponse *resp)
     }
 
     // 查找动态路由回调函数
+    /*
+    这一行是 C++17 的结构化绑定（structured bindings），用来遍历 regexHandlers_ 这个 vector，
+    同时把每个元素里的三个成员拆成三个变量。
+    */
     for (const auto &[method, pathRegex, callback] : regexCallbacks_)
     {
         std::smatch match;

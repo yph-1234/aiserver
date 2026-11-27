@@ -22,9 +22,9 @@ struct PoolDeleter {
 
 // 连接条目：持有连接 + 业务归还时间 + 后台探活时间
 struct ConnEntry {
-    std::unique_ptr<DbConnection, PoolDeleter> conn;
-    std::chrono::steady_clock::time_point lastReturned;
-    std::chrono::steady_clock::time_point lastChecked;
+    std::unique_ptr<DbConnection, PoolDeleter> conn;//把数据库连接和PoolDeleter绑定起来
+    std::chrono::steady_clock::time_point lastReturned;//业务归还时间
+    std::chrono::steady_clock::time_point lastChecked;//最后一次探活时间
 };
 
 class DbConnectionPool
@@ -35,7 +35,7 @@ public:
     // 单例模式
     static DbConnectionPool& getInstance()
     {
-        static DbConnectionPool instance;
+        static DbConnectionPool instance;//单例，只有第一次调用时创建，后面得到的是其引用
         return instance;
     }
 

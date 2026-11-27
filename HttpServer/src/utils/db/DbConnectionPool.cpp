@@ -8,7 +8,7 @@ namespace db
 {
 
 // ── PoolDeleter + returnConnection ────────────────────────────
-
+// PoolDeleter就是把连接归还
 void PoolDeleter::operator()(DbConnection* conn) const
 {
     pool->returnConnection(conn);
@@ -20,9 +20,9 @@ void DbConnectionPool::returnConnection(DbConnection* conn)
     auto now = std::chrono::steady_clock::now();
     // LIFO: 业务归还到 deque 尾部，尾部保持为热连接区域
     connections_.push_back({std::unique_ptr<DbConnection, PoolDeleter>(conn, PoolDeleter{this}),
-                            now,
-                            now});
-    cv_.notify_one();
+                            now,//业务归还时间
+                            now});//最后一次探活时间
+    cv_.notify_one();//通知一个线程来取链接
 }
 
 // ── 初始化 ────────────────────────────────────────────────────
@@ -43,7 +43,7 @@ void DbConnectionPool::init(const std::string& host,
     user_     = user;
     password_ = password;
     database_ = database;
-
+    //初始化创建连接并放入连接队列
     for (size_t i = 0; i < poolSize; ++i)
     {
         auto now = std::chrono::steady_clock::now();
@@ -53,7 +53,7 @@ void DbConnectionPool::init(const std::string& host,
     initialized_ = true;
     LOG_INFO << "Database connection pool initialized with " << poolSize << " connections (LIFO)";
 }
-
+//构造函数里启动一个后台线程：定期检查连接池里的连接是否还活着
 DbConnectionPool::DbConnectionPool()
 {
     checkThread_ = std::thread(&DbConnectionPool::checkConnections, this);
@@ -64,15 +64,15 @@ DbConnectionPool::~DbConnectionPool()
     stop_ = true;
     if (checkThread_.joinable())
     {
-        checkThread_.join();
+        checkThread_.join();//阻塞等待checkThread_结束
     }
 
     // 唯一真正释放连接的地方：release 绕过 PoolDeleter，再 delete 裸指针
     std::lock_guard<std::mutex> lock(mutex_);
-    for (auto& entry : connections_)
+    for (auto& entry : connections_)//遍历队列
     {
-        DbConnection* raw = entry.conn.release();
-        delete raw;
+        DbConnection* raw = entry.conn.release();//release() 的作用：把 unique_ptr 的内部裸指针交出来，同时让 unique_ptr 变成空，不调用删除器
+        delete raw;//真正释放连接
     }
     connections_.clear();
     LOG_INFO << "Database connection pool destroyed";
@@ -100,16 +100,16 @@ std::unique_ptr<DbConnection, PoolDeleter> DbConnectionPool::getConnection()
     {
         std::unique_lock<std::mutex> lock(mutex_);
 
-        while (connections_.empty())
+        while (connections_.empty())//如果连接为空
         {
-            if (!initialized_)
+            if (!initialized_)//未初始化
             {
                 throw DbException("Connection pool not initialized");
             }
             LOG_INFO << "Waiting for available connection...";
             // 带超时等待：避免连接耗尽时业务线程永久阻塞，超时则快速失败
             if (cv_.wait_for(lock, acquireTimeout_,
-                             [this] { return !connections_.empty(); }))
+                             [this] { return !connections_.empty(); }))//5s等待连接
             {
                 break;  // 谓词为真：有可用连接
             }
@@ -124,7 +124,7 @@ std::unique_ptr<DbConnection, PoolDeleter> DbConnectionPool::getConnection()
 
     try
     {
-        if (!conn->ping())
+        if (!conn->ping())//如果连接死了
         {
             LOG_WARN << "Connection lost, attempting to reconnect...";
             try
@@ -136,12 +136,13 @@ std::unique_ptr<DbConnection, PoolDeleter> DbConnectionPool::getConnection()
                 LOG_ERROR << "Reconnect failed: " << e.what() << ", replacing with new connection";
                 // PoolDeleter returns connections to the pool; discard the failed one instead.
                 delete conn.release();
-                conn = spawnReplacement();
+                conn = spawnReplacement();//创建一个新连接
             }
         }
 
         return conn;
     }
+    //如果有conn，把 conn 放回池中，是为了避免“获取连接过程中出错，连接却从池里消失”。
     catch (const std::exception& e)
     {
         LOG_ERROR << "Failed to get connection: " << e.what();
@@ -184,14 +185,16 @@ void DbConnectionPool::checkConnections()
                     if (i >= connections_.size()) break;
 
                     auto now = std::chrono::steady_clock::now();
-                    auto idle = now - connections_[i].lastReturned;
+                    auto idle = now - connections_[i].lastReturned;//现在的时间-归还时间
+                    //现在的时间-归还时间<保活阈值时间
                     if (idle < idleThreshold_)
                     {
                         break;  // 冷端都不够冷，后面的连接更不需要探活
                     }
-
+                    //冷端够冷则往下执行
+                    //现在的时间-最后一次探活时间
                     auto sinceCheck = now - connections_[i].lastChecked;
-                    if (sinceCheck < healthCheckInterval_)
+                    if (sinceCheck < healthCheckInterval_)//小于探活空闲时间
                     {
                         ++i;    // 仍是冷连接，但刚探活过，继续看下一个冷连接
                         continue;
@@ -199,12 +202,12 @@ void DbConnectionPool::checkConnections()
 
                     // 保序摘出待检查连接，不触碰尾部热连接。
                     insertIndex = i;
-                    entry = std::move(connections_[i]);
-                    connections_.erase(connections_.begin() + i);
+                    entry = std::move(connections_[i]);//拿到需要探活的对象
+                    connections_.erase(connections_.begin() + i);// 从 deque 里删掉第 i 个位置
                 }
-
+                // 探活
                 // 锁外 ping，不阻塞业务线程
-                if (!entry.conn->ping())
+                if (!entry.conn->ping())//如果死了就尝试重连
                 {
                     try
                     {
@@ -227,6 +230,7 @@ void DbConnectionPool::checkConnections()
                     {
                         insertIndex = connections_.size();
                     }
+                    //把连接插回原位置。用 insert 而不是 push_back，是为了保持 deque 的“冷→热”顺序
                     connections_.insert(connections_.begin() + insertIndex, std::move(entry));
                     cv_.notify_one();
                 }

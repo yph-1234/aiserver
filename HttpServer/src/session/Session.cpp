@@ -1,7 +1,11 @@
 #include "../include/session/Session.h"
 
 #include "../include/session/SessionManager.h"
-
+/*
+Session 就是服务器侧的“记忆”：登录成功后，服务器创建一个 Session 对象，存用户信息，
+把 Session 的 ID 通过 Cookie 发给客户端。之后客户端每个请求都自动带这个 Cookie，
+服务器就能根据 ID 找回对应的 Session。
+*/
 namespace http
 {
 namespace session
@@ -18,13 +22,13 @@ Session::Session(const std::string& sessionId, SessionManager* sessionManager, i
 // 检查会话是否已过期
 bool Session::isExpired() const
 {
-    return std::chrono::system_clock::now() > expiryTime_;
+    return std::chrono::system_clock::now() > expiryTime_;//现在的时间大于过期时间
 }
 
 // 刷新会话的过期时间
 void Session::refresh()
 {
-    expiryTime_ = std::chrono::system_clock::now() + std::chrono::seconds(maxAge_);
+    expiryTime_ = std::chrono::system_clock::now() + std::chrono::seconds(maxAge_);//现在的时间加上存活时间
 }
 
 // 设置会话数据
@@ -34,7 +38,7 @@ void Session::setValue(const std::string& key, const std::string& value)
     // 如果设置了manager，自动保存更改
     if (sessionManager_)
     {
-        sessionManager_->updateSession(shared_from_this());
+        sessionManager_->updateSession(shared_from_this());//把sessionid和session绑定起来
     }
 }
 

@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.10)
 project(http_server)
 
+# Dependencies installed outside the system prefix can be supplied with:
+# -DSIMPLE_AMQPCLIENT_ROOT=/path/to/prefix
+set(SIMPLE_AMQPCLIENT_ROOT "/usr/local" CACHE PATH "SimpleAmqpClient install prefix")
+
 # 设置 C++ 标准
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -31,8 +35,14 @@ include_directories(
     ${PROJECT_SOURCE_DIR}/../onnxruntime-linux-x64-1.20.0/include
 
     # SimpleAmqpClient 头文件
-    /usr/local/include
+    ${SIMPLE_AMQPCLIENT_ROOT}/include
 )
+
+link_directories(${SIMPLE_AMQPCLIENT_ROOT}/lib)
+
+# Keep non-system shared libraries discoverable when running from the build tree.
+set(CMAKE_BUILD_RPATH
+    "${SIMPLE_AMQPCLIENT_ROOT}/lib;${PROJECT_SOURCE_DIR}/../onnxruntime-linux-x64-1.20.0/lib")
 
 # 查找必要的库
 find_library(MYSQLCPPCONN_LIBRARY
@@ -65,7 +75,6 @@ target_link_libraries(http_server
     muduo_net
     muduo_base
     mysqlcppconn
-    mysqlclient
     ssl
     crypto
     ${CURL_LIBRARIES}
@@ -85,9 +94,6 @@ target_link_libraries(http_server
     SimpleAmqpClient
     rabbitmq
 )
-
-# 如果库不在默认路径，添加链接目录
-link_directories(/usr/local/lib)
 
 # 打印调试信息
 message(STATUS "Include directories:")

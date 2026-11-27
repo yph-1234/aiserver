@@ -1,5 +1,8 @@
 #include "../../include/http/HttpContext.h"
-
+/*
+HttpContext 的核心职责就是解析客户端发给服务器的 HTTP 请求报文，把字节流变成结构化的 
+HttpRequest 对象。
+*/
 using namespace muduo;
 using namespace muduo::net;
 
@@ -15,15 +18,15 @@ bool HttpContext::parseRequest(Buffer *buf, Timestamp receiveTime)
     {
         if (state_ == kExpectRequestLine) // 解析请求行状态
         {
-            // 获取扁平化HTTP报文中\r\n的指针位置
+            // 获取扁平化HTTP报文中\r\n的指针位置（findCRLF是找到并返回\r的位置指针）
             const char *crlf = buf->findCRLF(); // 注意这个返回值边界可能有错
             if (crlf)
-            {
+            {   //拿到buf开始到crlf的字符串，左闭右开
                 ok = processRequestLine(buf->peek(), crlf); // 解析请求行成功
                 if (ok)
                 {
                     request_.setReceiveTime(receiveTime); // 记录报文到达时间，存入request结构体中
-                    buf->retrieveUntil(crlf + 2); // 指针后移两个位置
+                    buf->retrieveUntil(crlf + 2); // 指针后移两个位置，跳过\r\n
                     state_ = kExpectHeaders; // 状态切换
                 }
                 else
@@ -41,7 +44,7 @@ bool HttpContext::parseRequest(Buffer *buf, Timestamp receiveTime)
             const char *crlf = buf->findCRLF(); // 获取\r\n位置
             if (crlf)
             {
-                // 获取：位置
+                // 在peek到crlf中获取：位置
                 const char *colon = std::find(buf->peek(), crlf, ':');
                 if (colon < crlf) // ：在\r\n之前
                 {
@@ -117,8 +120,8 @@ bool HttpContext::parseRequest(Buffer *buf, Timestamp receiveTime)
     return ok; // ok为false代表报文语法解析错误
 }
 
-// 解析请求行
-bool HttpContext::processRequestLine(const char *begin, const char *end)
+// 解析请求行                                                               //POST /login?user=abc HTTP/1.1
+bool HttpContext::processRequestLine(const char *begin, const char *end)   //GET /index.html HTTP/1.1
 {
     bool succeed = false;
     const char *start = begin;

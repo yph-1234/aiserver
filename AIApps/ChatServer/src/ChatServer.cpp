@@ -19,9 +19,27 @@
 #include "../../../HttpServer/include/http/HttpResponse.h"
 #include "../../../HttpServer/include/http/HttpServer.h"
 
+#include <cstdlib>
+#include <stdexcept>
+
 
 
 using namespace http;
+
+namespace {
+std::string requiredEnv(const char* name) {
+    const char* value = std::getenv(name);
+    if (value == nullptr || *value == '\0') {
+        throw std::runtime_error(std::string("Missing required environment variable: ") + name);
+    }
+    return value;
+}
+
+std::string envOrDefault(const char* name, const char* defaultValue) {
+    const char* value = std::getenv(name);
+    return (value == nullptr || *value == '\0') ? defaultValue : value;
+}
+} // namespace
 
 
 ChatServer::ChatServer(int port,
@@ -34,7 +52,12 @@ ChatServer::ChatServer(int port,
 
 void ChatServer::initialize() {
     std::cout << "ChatServer initialize start  ! " << std::endl;
-	http::MysqlUtil::init("tcp://127.0.0.1:3306", "root", "123456", "ChatHttpServer", 100);
+    http::MysqlUtil::init(
+        envOrDefault("AISERVER_DB_HOST", "tcp://192.168.118.1:3307"),
+        envOrDefault("AISERVER_DB_USER", "chatuser"),
+        requiredEnv("AISERVER_DB_PASSWORD"),
+        envOrDefault("AISERVER_DB_NAME", "chathttpserver"),
+        100);
 
     // 初始化业务线程池（默认 8 个工作线程）
     businessPool_ = std::make_unique<http::utils::ThreadPool>(8);

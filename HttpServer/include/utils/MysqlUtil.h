@@ -13,7 +13,7 @@ namespace http
     {
     public:
         using PooledConn = std::unique_ptr<db::DbConnection, db::PoolDeleter>;
-        QueryResult(PooledConn conn, db::DbQueryResult result)
+        QueryResult(PooledConn conn, db::DbQueryResult result)//持有带自定义删除器的连接和结果集
             : conn_(std::move(conn)), result_(std::move(result)) {}
 
         ~QueryResult() = default;
@@ -43,7 +43,7 @@ namespace http
 
     private:
         PooledConn conn_;   // 持有连接，析构时通过 PoolDeleter 自动归还池
-        db::DbQueryResult result_;                 // 持有 stmt + ResultSet
+        db::DbQueryResult result_;   // 持有 stmt + ResultSet
     };
 
     class MysqlUtil

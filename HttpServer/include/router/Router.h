@@ -33,11 +33,15 @@ public:
 
         bool operator==(const RouteKey &other) const
         {
-            return method == other.method && path == other.path;
+            return method == other.method && path == other.path;//只有方法和路径都匹配时才是同一个路由
         }
     };
 
     // 为RouteKey 定义哈希函数
+    /*
+    它的作用是给 std::unordered_map 用，把 (method, path) 这个组合 key 映射成一个 size_t 哈希值，
+    让路由查找变成 O(1) 的平均复杂度
+    */
     struct RouteKeyHash
     {
         // size_t operator()(const RouteKey& key) const
@@ -88,7 +92,7 @@ private:
     {
         // Assuming the first match is the full path, parameters start from index 1
         for (size_t i = 1; i < match.size(); ++i)
-        {
+        {//match[0] 是整个路径的匹配结果，match[i] 是第 i 个捕获组
             request.setPathParameters("param" + std::to_string(i), match[i].str());
         }
     }
@@ -111,7 +115,7 @@ private:
         RouteHandlerObj(HttpRequest::Method method, std::regex pathRegex, HandlerPtr handler)
             : method_(method), pathRegex_(pathRegex), handler_(handler) {}
     };
-
+                        //key     value        哈希函数（一个函数对象（functor），专门告诉 std::unordered_map：拿到一个 RouteKey，怎么算出一个 size_t 哈希值。）                                     
     std::unordered_map<RouteKey, HandlerPtr, RouteKeyHash>      handlers_;       // 精准匹配
     std::unordered_map<RouteKey, HandlerCallback, RouteKeyHash> callbacks_; // 精准匹配
     std::vector<RouteHandlerObj>                                regexHandlers_;     // 正则匹配

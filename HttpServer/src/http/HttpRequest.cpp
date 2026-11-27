@@ -1,5 +1,8 @@
 #include "../../include/http/HttpRequest.h"
-
+#include <cassert>
+/*
+它是 parseRequest 解析结果的容器，只存数据，不干活。
+*/
 namespace http
 {
 
@@ -78,7 +81,7 @@ void HttpRequest::setQueryParameters(const char *start, const char *end)
     std::string::size_type prev = 0;
 
     // 按 & 分割多个参数
-    while ((pos = argumentStr.find('&', prev)) != std::string::npos)
+    while ((pos = argumentStr.find('&', prev)) != std::string::npos)//从下标 prev 开始，在 argumentStr 里找下一个 '&' 的位置，返回它的下标
     {
         std::string pair = argumentStr.substr(prev, pos - prev);
         std::string::size_type equalPos = pair.find('=');
@@ -86,7 +89,7 @@ void HttpRequest::setQueryParameters(const char *start, const char *end)
         if (equalPos != std::string::npos)
         {
             std::string key = pair.substr(0, equalPos);
-            std::string value = pair.substr(equalPos + 1);
+            std::string value = pair.substr(equalPos + 1);//返回equalPos + 1到结尾的字符串
             queryParameters_[key] = value;
         }
 
@@ -110,10 +113,10 @@ void HttpRequest::addHeader(const char *start, const char *colon, const char *en
     ++colon;
     while (colon < end && isspace(*colon))
     {
-        ++colon;
+        ++colon;//跳过空格
     }
     std::string value(colon, end);
-    while (!value.empty() && isspace(value[value.size() - 1])) // 消除尾部空格
+    while (!value.empty() && isspace(value[value.size() - 1])) // 如果尾部有空格，消除尾部空格
     {
         value.resize(value.size() - 1);
     }

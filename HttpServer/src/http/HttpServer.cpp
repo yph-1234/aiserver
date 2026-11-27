@@ -46,16 +46,17 @@ void HttpServer::initialize()
                   std::placeholders::_2,
                   std::placeholders::_3));
 }
-
+//SSL（Secure Sockets Layer）是一种给 TCP 连接加密的协议
 void HttpServer::setSslConfig(const ssl::SslConfig& config)
 {
-    if (useSSL_)
+    if (useSSL_)//如果使用ssl加密
     {
+        //创建一个 SslContext 对象，用 config 初始化，存到 sslCtx_
         sslCtx_ = std::make_unique<ssl::SslContext>(config);
-        if (!sslCtx_->initialize())
+        if (!sslCtx_->initialize())//实际初始化
         {
             LOG_ERROR << "Failed to initialize SSL context";
-            abort();
+            abort();//终止进程并产生 core dump
         }
     }
 }
@@ -141,10 +142,14 @@ void HttpServer::onMessage(const muduo::net::TcpConnectionPtr &conn,
         conn->shutdown();
     }
 }
-
+/*
+根据请求判断连接是否保持、构造 HttpResponse 并调用业务回调填充，
+若未标记异步就序列化响应发送、短连接则关闭，异步则提前返回交由回调自行发送
+*/
 void HttpServer::onRequest(const muduo::net::TcpConnectionPtr &conn, const HttpRequest &req)
 {
     const std::string &connection = req.getHeader("Connection");
+    //关闭连接或者（用HTTP1.0且不是Keep-Alive）就连接发完就关闭
     bool close = ((connection == "close") ||
                   (req.getVersion() == "HTTP/1.0" && connection != "Keep-Alive"));
     HttpResponse response(close);
@@ -179,11 +184,11 @@ void HttpServer::handleRequest(const HttpRequest &req, HttpResponse *resp)
     try
     {
         // 处理请求前的中间件
-        HttpRequest mutableReq = req;
+        HttpRequest mutableReq = req;//中间件可能需要修改请求，所以先拷贝一份 mutableReq，把可修改的副本交给中间件
         middlewareChain_.processBefore(mutableReq);
 
         // 路由处理
-        if (!router_.route(mutableReq, resp))
+        if (!router_.route(mutableReq, resp))//命中就调用对应的 handler 或 callback，往 resp 里写状态码、头、body。
         {
             LOG_INFO << "请求的啥，url：" << req.method() << " " << req.path();
             LOG_INFO << "未找到路由，返回404";
@@ -193,7 +198,7 @@ void HttpServer::handleRequest(const HttpRequest &req, HttpResponse *resp)
         }
 
         // 处理响应后的中间件
-        middlewareChain_.processAfter(*resp);
+        middlewareChain_.processAfter(*resp);//路由处理完（或 404 填完）后，按逆序执行后置中间件，对 resp 做统一加工
     }
     catch (const HttpResponse& res) 
     {

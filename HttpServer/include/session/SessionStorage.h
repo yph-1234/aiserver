@@ -10,7 +10,7 @@ namespace session
 
 class SessionStorage
 {
-public:
+public://虚函数，利用多态
     virtual ~SessionStorage() = default;
     virtual void save(std::shared_ptr<Session> session) = 0;
     virtual std::shared_ptr<Session> load(const std::string& sessionId) = 0;
@@ -25,7 +25,7 @@ public:
     std::shared_ptr<Session> load(const std::string& sessionId) override;
     void remove(const std::string& sessionId) override;
 private:
-    std::unordered_map<std::string, std::shared_ptr<Session>> sessions_;
+    std::unordered_map<std::string, std::shared_ptr<Session>> sessions_;//存储容器
     mutable std::mutex mutex_;
 };
 

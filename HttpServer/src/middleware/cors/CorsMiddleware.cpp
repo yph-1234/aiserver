@@ -3,7 +3,10 @@
 #include <sstream>
 #include <iostream>
 #include <muduo/base/Logging.h>
-
+/*
+CorsMiddleware 根据请求里的信息（主要是 Origin、method），决定往 HttpResponse 的 header 
+里加什么 CORS 头，让浏览器放行跨域。
+*/
 namespace http 
 {
 namespace middleware 
@@ -14,8 +17,8 @@ CorsMiddleware::CorsMiddleware(const CorsConfig& config) : config_(config) {}
 void CorsMiddleware::before(HttpRequest& request) 
 {
     LOG_DEBUG << "CorsMiddleware::before - Processing request";
-    
-    if (request.method() == HttpRequest::Method::kOptions) 
+    //GET、HEAD、POST
+    if (request.method() == HttpRequest::Method::kOptions) //预检
     {
         LOG_INFO << "Processing CORS preflight request";
         HttpResponse response;
@@ -47,13 +50,14 @@ void CorsMiddleware::after(HttpResponse& response)
 
 bool CorsMiddleware::isOriginAllowed(const std::string& origin) const 
 {
+    //为空，默认全放行或者任意源或者找到对应源就放行
     return config_.allowedOrigins.empty() || 
            std::find(config_.allowedOrigins.begin(), 
                     config_.allowedOrigins.end(), "*") != config_.allowedOrigins.end() ||
            std::find(config_.allowedOrigins.begin(), 
                     config_.allowedOrigins.end(), origin) != config_.allowedOrigins.end();
 }
-
+//添加 Origin 相关头，是让浏览器放行跨域请求的“通行证”
 void CorsMiddleware::handlePreflightRequest(const HttpRequest& request, 
                                           HttpResponse& response) 
 {
@@ -67,7 +71,7 @@ void CorsMiddleware::handlePreflightRequest(const HttpRequest& request,
     }
 
     addCorsHeaders(response, origin);
-    response.setStatusCode(HttpResponse::k204NoContent);
+    response.setStatusCode(HttpResponse::k204NoContent);//告诉浏览器“我收到了，允许了，但没有响应体”。
     LOG_INFO << "Preflight request processed successfully";
 }
 
@@ -76,9 +80,9 @@ void CorsMiddleware::addCorsHeaders(HttpResponse& response,
 {
     try 
     {
-        response.addHeader("Access-Control-Allow-Origin", origin);
+        response.addHeader("Access-Control-Allow-Origin", origin);//直接回显具体的 origin
         
-        if (config_.allowCredentials) 
+        if (config_.allowCredentials) //配置允许凭证时才加。加了它，浏览器才允许 JS 带上 Cookie / Authorization 并读取响应
         {
             response.addHeader("Access-Control-Allow-Credentials", "true");
         }
@@ -110,7 +114,8 @@ void CorsMiddleware::addCorsHeaders(HttpResponse& response,
 std::string CorsMiddleware::join(const std::vector<std::string>& strings, const std::string& delimiter) 
 {
     std::ostringstream result;
-    for (size_t i = 0; i < strings.size(); ++i) 
+    //遍历vector容器，用，拼接
+    for (size_t i = 0; i < strings.size(); ++i) //这里的string是一个vector容器
     {
         if (i > 0) result << delimiter;
         result << strings[i];

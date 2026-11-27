@@ -7,7 +7,9 @@
 
 namespace http
 {
-
+/*
+HTTP 是“无状态”的，Session 给它补上“记忆”
+*/
 namespace session
 {
 
@@ -36,9 +38,9 @@ public:
     void remove(const std::string&key);
     void clear();
 private:
-    std::string                                  sessionId_;
-    std::unordered_map<std::string, std::string> data_;
-    std::chrono::system_clock::time_point        expiryTime_;
+    std::string                                  sessionId_;//会话id
+    std::unordered_map<std::string, std::string> data_;//会话数据
+    std::chrono::system_clock::time_point        expiryTime_;//到什么时候过期
     int                                          maxAge_; // 过期时间（秒）
     SessionManager*                              sessionManager_;
 };
