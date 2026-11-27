@@ -4,6 +4,7 @@ void ChatLoginHandler::handle(const http::HttpRequest& req, http::HttpResponse* 
 {
     // ֤ contentType
     auto contentType = req.getHeader("Content-Type");
+    //类型为空或不为json格式或者body为空
     if (contentType.empty() || contentType != "application/json" || req.getBody().empty())
     {
         LOG_INFO << "content" << req.getBody();
@@ -15,9 +16,9 @@ void ChatLoginHandler::handle(const http::HttpRequest& req, http::HttpResponse* 
         return;
     }
 
-
     try
     {
+        //解析请求体
         json parsed = json::parse(req.getBody());
         std::string username = parsed["username"];
         std::string password = parsed["password"];
@@ -25,10 +26,8 @@ void ChatLoginHandler::handle(const http::HttpRequest& req, http::HttpResponse* 
         int userId = queryUserId(username, password);
         if (userId != -1)
         {
-
             auto session = server_->getSessionManager()->getSession(req, resp);
-
-
+            
             session->setValue("userId", std::to_string(userId));
             session->setValue("username", username);
             session->setValue("isLoggedIn", "true");
