@@ -27,17 +27,36 @@
 using namespace http;
 
 namespace {
-std::string requiredEnv(const char* name) {
+// 读取一个必须配置的环境变量。
+// 如果环境变量不存在，或者存在但值为空，则抛出异常。
+// 适合用于密码、API Key 等不能使用默认值的敏感配置。
+std::string requiredEnv(const char* name)
+{
     const char* value = std::getenv(name);
-    if (value == nullptr || *value == '\0') {
-        throw std::runtime_error(std::string("Missing required environment variable: ") + name);
+
+    // value == nullptr：环境变量不存在
+    // *value == '\0'：环境变量存在，但值为空
+    if (value == nullptr || *value == '\0')
+    {
+        throw std::runtime_error(
+            std::string("Missing required environment variable: ") + name
+        );
     }
+
+    // 将 C 风格字符串转换为 std::string 返回
     return value;
 }
 
-std::string envOrDefault(const char* name, const char* defaultValue) {
+// 读取一个可选的环境变量。
+// 如果环境变量不存在或为空，则返回传入的默认值。
+// 适合用于数据库地址、用户名、数据库名等允许使用默认配置的项目。
+std::string envOrDefault(const char* name, const char* defaultValue)
+{
     const char* value = std::getenv(name);
-    return (value == nullptr || *value == '\0') ? defaultValue : value;
+
+    return (value == nullptr || *value == '\0')
+        ? defaultValue   // 未配置时使用默认值
+        : value;          // 已配置时使用环境变量的值
 }
 } // namespace
 
@@ -79,12 +98,12 @@ void ChatServer::initChatMessage() {
 void ChatServer::readDataFromMySQL() {
 
 
-    std::string sql = "SELECT id, username,session_id, is_user, content, ts FROM chat_message ORDER BY ts ASC, id ASC";
+    std::string sql = "SELECT id, username,session_id, is_user, content, ts FROM chat_message ORDER BY ts ASC, id ASC";//ASC 按时间升序，时间相同则按 ID 升序
 
     try {
         auto res = mysqlUtil_.executeQuery(sql);
 
-    while (res->next()) {
+    while (res->next()) {//按行查询
         long long user_id = 0;
         std::string session_id ;  
         std::string username, content;
@@ -92,22 +111,23 @@ void ChatServer::readDataFromMySQL() {
         int is_user = 1;
 
         try {
-            user_id    = res->getInt64("id");       
-            session_id = res->getString("session_id");  
-            username   = res->getString("username");
-            content    = res->getString("content");
-            ts         = res->getInt64("ts");
-            is_user    = res->getInt("is_user");
+            user_id    = res->getInt64("id");//消息id       
+            session_id = res->getString("session_id");//用户id  
+            username   = res->getString("username");//用户名
+            content    = res->getString("content");//消息内容
+            ts         = res->getInt64("ts");//时间戳
+            is_user    = res->getInt("is_user");//用户还是ai
         }
         catch (const std::exception& e) {
             std::cerr << "Failed to read row: " << e.what() << std::endl;
-            continue; 
+            continue;//这一行读取失败跳到下一行继续读取
         }
 
-        auto& userSessions = chatInformation[user_id];
+        auto& userSessions = chatInformation[user_id];//按用户取会话map
 
         std::shared_ptr<AIHelper> helper;
         auto itSession = userSessions.find(session_id);
+        //按会话取helper，如果helper不存在，创建一个存入map
         if (itSession == userSessions.end()) {
             helper = std::make_shared<AIHelper>();
             userSessions[session_id] = helper;
@@ -115,11 +135,11 @@ void ChatServer::readDataFromMySQL() {
             helper = itSession->second;
         }
         
-
+        //记录“这个用户有哪些会话”
         sessionsIdsMap[user_id].push_back(session_id);
 
-
-        helper->restoreMessage(content, ts);
+        恢复消息到 AIHelper
+        helper->restoreMessage(content, ts);//把这条消息的内容和时间戳恢复进 AIHelper 的 messages 列表
     }
 
     std::cout << "readDataFromMySQL finished" << std::endl;
@@ -141,7 +161,7 @@ void ChatServer::start() {
     httpServer_.start();
 }
 
-
+//初始化不同类型、路径的回调
 void ChatServer::initializeRouter() {
 
     httpServer_.Get("/", std::make_shared<ChatEntryHandler>(this));

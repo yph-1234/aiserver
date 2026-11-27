@@ -100,12 +100,22 @@ private:
 
 	// std::unordered_map<int, std::shared_ptr<AIHelper>> chatInformation;
 	// 哈希表：一个用户对应多个会话，每个会话对应一个 AIHelper 实例
+	/*
+	用户会话上下文仓库：unordered_map<userId, unordered_map<sessionId, AIHelper>>，保存每个用户的每个会话对应的 
+	AIHelper（内含对话历史 messages 和策略），用于 AI 聊天时按 userId + sessionId 找回对话上下文。
+	*/
 	std::unordered_map<int, std::unordered_map<std::string,std::shared_ptr<AIHelper> > > chatInformation;
 	std::mutex	mutexForChatInformation;
-
+	/*
+	用户图像识别器仓库：unordered_map<userId, shared_ptr<ImageRecognizer>>，保存每个用户对应的图像识别器实例，
+	用于处理该用户上传图片的识别请求。
+	*/
 	std::unordered_map<int, std::shared_ptr<ImageRecognizer> > ImageRecognizerMap;
 	std::mutex	mutexForImageRecognizerMap;
-
+	/*
+	用户会话 ID 列表：unordered_map<userId, vector<sessionId>>，保存每个用户拥有的所有会话 ID，
+	通常用于列出该用户的会话列表、或恢复历史时记录哪些会话属于哪个用户。
+	*/
 	std::unordered_map<int,std::vector<std::string> > sessionsIdsMap;
 	std::mutex mutexForSessionsId;
 

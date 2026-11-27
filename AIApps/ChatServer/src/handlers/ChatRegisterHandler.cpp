@@ -19,10 +19,10 @@ void ChatRegisterHandler::handle(const http::HttpRequest& req, http::HttpRespons
             successResp["status"] = "success";
             successResp["message"] = "Register successful";
             successResp["userId"] = userId;
-            std::string successBody = successResp.dump(4);
+            std::string successBody = successResp.dump(4);//流式字符串
 
             resp->setStatusLine(req.getVersion(), http::HttpResponse::k200Ok, "OK");
-            resp->setCloseConnection(false);
+            resp->setCloseConnection(false);//保持连接
             resp->setContentType("application/json");
             resp->setContentLength(successBody.size());
             resp->setBody(successBody);
@@ -50,7 +50,7 @@ void ChatRegisterHandler::handle(const http::HttpRequest& req, http::HttpRespons
         std::string failureBody = failureResp.dump(4);
 
         resp->setStatusLine(req.getVersion(), http::HttpResponse::k400BadRequest, "Bad Request");
-        resp->setCloseConnection(true);
+        resp->setCloseConnection(true);//关闭连接
         resp->setContentType("application/json");
         resp->setContentLength(failureBody.size());
         resp->setBody(failureBody);
@@ -60,7 +60,7 @@ void ChatRegisterHandler::handle(const http::HttpRequest& req, http::HttpRespons
 int ChatRegisterHandler::insertUser(const std::string& username, const std::string& password)
 {
 
-    if (!isUserExist(username))
+    if (!isUserExist(username))//用户名不存在
     {
         // 使用参数化查询防止 SQL 注入
         std::string sql = "INSERT INTO users (username, password) VALUES (?, ?)";
