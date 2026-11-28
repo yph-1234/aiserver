@@ -90,7 +90,7 @@ private:
 
     //一个用户针对一个AIHelper，messages存放用户的历史对话
     //偶数下标代表用户的信息，奇数下标是ai返回的内容
-    //后者代表时间戳
+    //消息的内容和时间戳
     std::vector<std::pair<std::string, long long>> messages;
 
     // 保护 messages 和 strategy 的并发访问

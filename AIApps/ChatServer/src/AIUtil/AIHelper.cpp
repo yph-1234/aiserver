@@ -23,9 +23,9 @@ void AIHelper::setStrategy(std::shared_ptr<AIStrategy> strat) {
 
 // 添加一条用户消息
 void AIHelper::addMessage(int userId,const std::string& userName, bool is_user,const std::string& userInput, std::string sessionId) {
-    auto now = std::chrono::system_clock::now();
-    auto duration = now.time_since_epoch();
-    auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(duration).count();
+    auto now = std::chrono::system_clock::now();//当前时间
+    auto duration = now.time_since_epoch();//纪元到现在的时长---一个非常大的数
+    auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(duration).count();// 转成整数
     // mutex_ 由调用方（chat）持有，此处不再重复加锁
     messages.push_back({ userInput,ms });
     //消息队列异步入库
@@ -51,14 +51,14 @@ ToolCallParseResult AIHelper::executeToolRoutePrompt(int userId,
                                                       const std::string& modelType,
                                                       AIConfig& config) {
     std::cout << "[AIHelper::routeToolCall] routePrompt preview="
-              << prompt.substr(0, 120) << std::endl;
-    messages.push_back({prompt, 0});
+              << prompt.substr(0, 120) << std::endl;//调试输出，打印 prompt 前 120 字符
+    messages.push_back({prompt, 0});//时间戳为0，因为不入库保存
 
     try {
-        json request = buildRequestWithContext();
-        json response = executeCurl(request, userId, modelType);
-        std::string rawResult = strategy->parseResponse(response);
-        messages.pop_back();
+        json request = buildRequestWithContext();//拿到所有的上下文
+        json response = executeCurl(request, userId, modelType);//阻塞等拿到完整响应
+        std::string rawResult = strategy->parseResponse(response);//根据策略拿到实际的文本响应
+        messages.pop_back();//这次调用加的 prompt 不进数据库，用完就撤。
 
         std::cout << "[AIHelper::routeToolCall] routeResult=" << rawResult << std::endl;
         return config.parseAndValidateToolCall(rawResult);
@@ -95,20 +95,20 @@ void AIHelper::completeStreaming(int userId,
                                  ChunkCallback onChunk,
                                  std::string& fullResult) {
     json payload = buildRequestWithContext();
-    strategy->enableStreaming(payload);
+    strategy->enableStreaming(payload);//根据策略来分配对应的流式设置
 
     std::cout << "[AIHelper::completeStreaming] url=" << strategy->getApiUrl() << std::endl;
 
-    auto extraHeaders = strategy->getExtraHeaders();
+    auto extraHeaders = strategy->getExtraHeaders();//根据策略来添加额外的头
     LLMGateway::instance().callStreaming(
         modelType, payload,
         strategy->getApiUrl(), strategy->getApiKey(),
         userId,
         [&](const std::string& chunk) {
-            std::string parsedChunk = strategy->parseStreamChunk(chunk);
-            if (!parsedChunk.empty()) {
+            std::string parsedChunk = strategy->parseStreamChunk(chunk);//根据策略拿到实际文本
+            if (!parsedChunk.empty()) {//非空则拼接完整回答
                 fullResult += parsedChunk;
-                onChunk(parsedChunk);
+                onChunk(parsedChunk);//逐个token发送
             }
         },
         extraHeaders
@@ -127,6 +127,7 @@ void AIHelper::chat(int userId,
     prepareStrategy(modelType);
 
     // ── 分支 1：不需要工具 → 直接流式回答 ──
+    //不需要工具或者不支持工具，直接把用户问题入库，拿到流式回答然后入库
     if (!enableTools || !strategy->supportTools()) {
         addMessage(userId, userName, true, userQuestion, sessionId);
         std::string fullResult;
@@ -137,6 +138,7 @@ void AIHelper::chat(int userId,
 
     // ── 分支 2：需要工具 → 路由 → 工具执行 → 流式最终回答 ──
     AIConfig config;
+    // 根据路径加载配置，如果失败就降级为不用工具直接流式回答
     if (!config.loadFromFile("../AIApps/ChatServer/resource/config.json")) {
         std::cerr << "[AIHelper] Config load failed, falling back to direct streaming" << std::endl;
         addMessage(userId, userName, true, userQuestion, sessionId);
@@ -149,6 +151,12 @@ void AIHelper::chat(int userId,
     // 第一次调用：工具路由（非流式）
     ToolCallParseResult routeResult;
     try {
+        //配置加载成功，调用工具路由
+        /*
+        第一次路由响应格式无效	返回 kInvalid，`routeToolCall()` 再发一次格式纠正请求
+        第二次响应格式仍无效	返回 kInvalid，不抛异常，因此不进入 catch
+        第一次或第二次请求遇到网络、超时、限流、熔断等异常	异常从 routeToolCall() 传出来，进入 catch
+        */
         routeResult = routeToolCall(userId, userQuestion, modelType, config);
     } catch (const std::exception& e) {
         std::string err = "[路由调用失败] " + std::string(e.what());
@@ -160,6 +168,7 @@ void AIHelper::chat(int userId,
     }
 
     AIToolCall call;
+    //如果第一次路由失败且修复也失败
     if (routeResult.status == ToolCallParseStatus::kInvalid) {
         // 格式纠正仍失败时，不执行工具，按普通对话路径继续。
         std::cerr << "[AIHelper] Tool route rejected; falling back without tool: "
@@ -179,8 +188,9 @@ void AIHelper::chat(int userId,
             call.isToolCall = false;
         }
         try {
-            if (call.isToolCall) {
-                toolResult = registry.invoke(call.toolName, call.args);
+            if (call.isToolCall) { 
+                //invoke 是“按工具名找到对应工具的实现，用给定参数执行它，返回结果”
+                toolResult = registry.invoke(call.toolName, call.args);//真正执行工具，比如调天气 API、查数据库、算数学。
                 std::cout << "[AIHelper] Tool call success: " << call.toolName << std::endl;
             }
         } catch (const std::exception& e) {
@@ -193,7 +203,7 @@ void AIHelper::chat(int userId,
         }
     }
 
-    // 构造最终回答 prompt
+    // 构造最终给模型的输入
     std::string finalPrompt = call.isToolCall
         ? config.buildToolResultPrompt(userQuestion, call.toolName, call.args, toolResult)
         : userQuestion;
@@ -236,23 +246,23 @@ json AIHelper::executeCurl(const json& payload, int userId, const std::string& m
 
     return LLMGateway::instance().call(
         modelType,
-        payload,
-        strategy->getApiUrl(),
-        strategy->getApiKey(),
+        payload,//json请求体
+        strategy->getApiUrl(),//api地址
+        strategy->getApiKey(),//api key
         userId);
 }
 
 // curl 回调函数，把返回的数据写到 string buffer
 size_t AIHelper::WriteCallback(void* contents, size_t size, size_t nmemb, void* userp) {
     size_t totalSize = size * nmemb;
-    std::string* buffer = static_cast<std::string*>(userp);
-    buffer->append(static_cast<char*>(contents), totalSize);
+    std::string* buffer = static_cast<std::string*>(userp);//强转为string* 
+    buffer->append(static_cast<char*>(contents), totalSize);//强转为char*
     return totalSize;
 }
-
+//把字符串里的特殊字符转成“带反斜杠的转义序列”
 std::string AIHelper::escapeString(const std::string& input) {
     std::string output;
-    output.reserve(input.size() * 2);
+    output.reserve(input.size() * 2);//最坏的情况是每一个字符都要转义，扩容为原来的两倍
     for (char c : input) {
         switch (c) {
             case '\\': output += "\\\\"; break;
@@ -273,33 +283,32 @@ json AIHelper::buildRequestWithContext() {
     int total = static_cast<int>(messages.size()); // 总消息数量
 
     // 不需要裁剪上下文
-    if(maxContext <= 0 || total <= maxContext * 2 + 2){
+    if(maxContext <= 0 || total <= maxContext * 2 + 2){//最开始的两条消息+最大对话轮数*2
         return strategy->buildRequest(messages);
     }
 
     // 裁剪上下文：保留最新maxContext轮对话
     int recent = maxContext * 2; // 每轮对话包含用户和AI两条消息
-    int omitted = (total - recent - 2) / 2; // 被裁剪掉的轮数
+    int omitted = (total - recent - 2) / 2; // 被裁剪掉的轮数（总消息数-最大保存的消息数量）/2就是被裁剪的轮数
 
     // 构建送入模型的上下文窗口
     std::vector<std::pair<std::string, long long>> context;
+    //把最原始的两条对话和最新的recent条对话保存在context中，奇数为ai回答，偶数为用户提问
     context.push_back(messages[0]); // 用户最早的提问
     context.push_back(messages[1]); // ai最早的回答
-    for(int i = total - recent; i < total; ++i){
+    for(int i = total - recent; i < total; ++i){//
         context.push_back(messages[i]);
     }
 
     json payload = strategy->buildRequest(context);
     // 告知模型有消息被裁剪
-    json sysMsg;
-    sysMsg["role"] = "system";
-    sysMsg["content"] = "注意：由于上下文长度限制，中间有" + std::to_string(omitted)
-                        + "轮对话被裁剪，请根据当前剩余窗口内容回答用户的问题。";
-
-    auto& msgArray = payload["messages"];
-    msgArray.insert(msgArray.begin() + 2, sysMsg); // 插入到第一轮对话之后
-
-    return payload;
+    json sysMsg;                                                                                                    //{
+    sysMsg["role"] = "system";                                                                                     //"model": "gpt-4",
+    sysMsg["content"] = "注意：由于上下文长度限制，中间有" + std::to_string(omitted)                                 // "messages": [
+                        + "轮对话被裁剪，请根据当前剩余窗口内容回答用户的问题。";                                      //     { "role": "user", "content": "你好" },
+    auto& msgArray = payload["messages"];//拿到 payload 里 "messages" 字段的引用，后续修改直接作用在 payload 上      //     { "role": "assistant", "content": "你好呀" }                                                                                                  //     {
+    msgArray.insert(msgArray.begin() + 2, sysMsg); // 插入到第一轮对话之后                                            // ]                                                             // "model": "gpt-4",
+    return payload;                                                                                                // }        
 }
 
 void AIHelper::pushMessageToMysql(int userId, const std::string& userName, bool is_user, const std::string& userInput,long long ms, std::string sessionId) {
@@ -315,5 +324,5 @@ void AIHelper::pushMessageToMysql(int userId, const std::string& userName, bool 
         + std::to_string(ms) + ")";
 
     //改成消息队列异步执行mysql操作，用于流量削峰与解耦逻辑
-    MQManager::instance().publish("sql_queue", sql);
+    MQManager::instance().publish("sql_queue", sql);//往名为 sql_queue 的队列投递一条消息，消息内容是 sql（一条待执行的 SQL 语句
 }

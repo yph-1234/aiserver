@@ -48,35 +48,36 @@ public:
     std::string getApiUrl() const override { return apiUrl_; }
     std::string getApiKey() const override { return apiKey_; }
     std::string getModel() const override { return modelName_; }
-
+                                                    //消息内容   时间戳
     json buildRequest(const std::vector<std::pair<std::string, long long>>& messages) const override {
         json payload;
-        payload["model"] = modelName_;
-        json msgArray = json::array();
-        for (size_t i = 0; i < messages.size(); ++i) {
-            json msg;
-            msg["role"] = (i % 2 == 0) ? "user" : "assistant";
-            msg["content"] = messages[i].first;
+        payload["model"] = modelName_;                          //{
+        json msgArray = json::array();                          //    "model": "qwen-max",
+        for (size_t i = 0; i < messages.size(); ++i) {          //    "messages": [
+            json msg;                                           //    { "role": "user",      "content": "你好" },
+            //偶数为user，奇数assistant，轮流来                         { "role": "assistant", "content": "你好呀" }
+            msg["role"] = (i % 2 == 0) ? "user" : "assistant";  //   ]
+            msg["content"] = messages[i].first;                 //}
             msgArray.push_back(msg);
         }
         payload["messages"] = msgArray;
         return payload;
     }
-
-    std::string parseResponse(const json& response) const override {
-        if (response.contains("choices") && !response["choices"].empty()) {
-            return response["choices"][0]["message"]["content"];
-        }
-        return {};
-    }
-
+    //解析响应                                                              //{
+    std::string parseResponse(const json& response) const override {        //  "choices": [                ← 候选数组
+        if (response.contains("choices") && !response["choices"].empty()) { //       {
+            return response["choices"][0]["message"]["content"];            //          "message": {        ← 第 0 个候选的消息
+        }                                                                   //               "role": "assistant","content": "北京今天晴，25 度。"  ← 要取的内容
+        return {};                                                          // }
+    }                                                                       // }]}
+    //解析流式chunk
     std::string parseStreamChunk(const std::string& jsonStr) const override {
         try{
-            auto j = json::parse(jsonStr);
+            auto j = json::parse(jsonStr);//把一个 chunk 的原始字符串，比如 {"choices":[{"delta":{"content":"你"}}]}解析成json对象
             if(j.contains("choices") && !j["choices"].empty()) {
                 auto choice = j["choices"][0];
                 if (choice.contains("delta") && choice["delta"].contains("content")) {
-                    return choice["delta"]["content"];
+                    return choice["delta"]["content"];//拿到的就是文本“你”
                 }
             }
             return {};
@@ -121,8 +122,8 @@ public:
             prompt << ((i % 2 == 0) ? "用户: " : "助手: ") << messages[i].first << "\n";
         }
         json payload;
-        payload["input"]["prompt"] = prompt.str();
-        payload["parameters"] = json::object();
+        payload["input"]["prompt"] = prompt.str();//"input": {"prompt": "用户: 你好\n助手: 你好呀\n用户: 今天天气如何\n"}
+        payload["parameters"] = json::object();//创建一个空json对象 {} 作为 parameters
         return payload;
     }
 
@@ -135,7 +136,7 @@ public:
         }
         return "[RAG Error] Unexpected response: " + response.dump();
     }
-
+    //通义千问/RAG 风格的非流式响应里取 output.text
     std::string parseStreamChunk(const std::string& jsonStr) const override {
         try{
             auto j = json::parse(jsonStr);
@@ -151,7 +152,7 @@ public:
     int getMaxContext() const override {
         return maxContext_; // 默认上下文长度限制，实际值可从配置文件读取
     }
-
+    //通义千问这个具体 strategy 的实现
     std::vector<std::pair<std::string, std::string>> getExtraHeaders() override{
         return{{"X-DashScope-SSE", "enable"}};
     }

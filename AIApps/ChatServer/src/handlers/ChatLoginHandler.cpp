@@ -2,14 +2,15 @@
 
 void ChatLoginHandler::handle(const http::HttpRequest& req, http::HttpResponse* resp)
 {
-    // ֤ contentType
+    //  contentType
     auto contentType = req.getHeader("Content-Type");
     //类型为空或不为json格式或者body为空
     if (contentType.empty() || contentType != "application/json" || req.getBody().empty())
     {
         LOG_INFO << "content" << req.getBody();
+        //设置状态行
         resp->setStatusLine(req.getVersion(), http::HttpResponse::k400BadRequest, "Bad Request");
-        resp->setCloseConnection(true);
+        resp->setCloseConnection(true);//发完直接关闭连接
         resp->setContentType("application/json");
         resp->setContentLength(0);
         resp->setBody("");

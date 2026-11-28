@@ -6,9 +6,10 @@
 // curl 写回调与本文件私有辅助函数
 // ============================================================================
 
-namespace {
+namespace {              // 当前收到的数据地址  每个数据单元的大小  数据单元的数量  用户自定义指针，通常指向 std::string
     size_t curlWriteCallback(void* contents, size_t size, size_t nmemb, void* userp) {
-        size_t total = size * nmemb;
+        size_t total = size * nmemb;    // 当前这次回调收到的总字节数
+        //强转为string，将本次收到的数据追加到 response 中（total个）
         static_cast<std::string*>(userp)->append(static_cast<char*>(contents), total);
         return total;
     }
@@ -22,23 +23,29 @@ namespace {
     std::string extractBackendError(const std::string& body) {
         try {
             auto j = json::parse(body);
+            //如果有错误
             if (j.contains("error")) {
                 const auto& err = j["error"];
+                //如果是键值对的格式
                 if (err.is_object()) {
-                    std::string msg = err.value("message", std::string{});
-                    std::string code = err.value("code", std::string{});
-                    if (!code.empty()) msg += " (code=" + code + ")";
-                    if (!msg.empty()) return msg;
+                    std::string msg = err.value("message", std::string{});//人类看得懂的错误信息
+                    std::string code = err.value("code", std::string{});//机器读取的错误码
+                    if (!code.empty()) msg += " (code=" + code + ")";//如果错误码非空，错误信息拼接上错误码
+                    if (!msg.empty()) return msg;//非空返回msg
+                    //msg为空就返回err
                     return err.dump();
                 }
+                //如果错误是string格式直接返回
                 if (err.is_string()) return err.get<std::string>();
             }
+            //如果不包含err且包含message且是string格式，返回message
             if (j.contains("message") && j["message"].is_string()) {
                 return j["message"].get<std::string>();
             }
         } catch (...) {
             // 非 JSON：返回截断的原始片段
         }
+        //都没有，直接截断返回body
         return body.size() > 200 ? body.substr(0, 200) + "..." : body;
     }
 
@@ -57,11 +64,11 @@ namespace {
         }
         return BackendErrorClass::kUnknown;
     }
-
+    //是自定义异常类，这个工厂函数把“HTTP 状态码 + 错误分类 + 提取的错误消息”打包成一个异常对象返回
     BackendHttpException makeBackendHttpException(long httpCode, const std::string& body) {
         BackendErrorClass errorClass = classifyBackendHttpStatus(httpCode);
         return BackendHttpException(
-            static_cast<int>(httpCode),
+            static_cast<int>(httpCode),//强转为int
             errorClass,
             "Backend HTTP " + std::to_string(httpCode) +
                 " [" + backendErrorClassName(errorClass) + "]: " +
@@ -78,20 +85,20 @@ namespace {
     };
 
     size_t streamingWriteCallback(void* contents, size_t size, size_t nmemb, void* userp) {
-        auto* ctx = static_cast<StreamContext*>(userp);
-        size_t total = size * nmemb;
+        auto* ctx = static_cast<StreamContext*>(userp);//强转为StreamContext
+        size_t total = size * nmemb;//一次加入的字节数
 
-        ctx->raw.append(static_cast<char*>(contents), total);
-        ctx->buffer.append(static_cast<char*>(contents), total);
+        ctx->raw.append(static_cast<char*>(contents), total);//写入raw
+        ctx->buffer.append(static_cast<char*>(contents), total);//写入buffer
 
         // 按行拆分，处理完整的 SSE 行。这里不按 "\n\n" 事件块解析，
         // 是因为当前只关心 data: 行，event/id/retry 等字段会被忽略。
         size_t pos;
-        while ((pos = ctx->buffer.find('\n')) != std::string::npos) {
+        while ((pos = ctx->buffer.find('\n')) != std::string::npos) {//循环从前往后找\n
             std::string line = ctx->buffer.substr(0, pos);
-            ctx->buffer.erase(0, pos + 1);
+            ctx->buffer.erase(0, pos + 1);//丢弃读取的内容
 
-            // 去掉行尾的 \r
+            // 如果line不为空且末尾有\r，去掉行尾的 \r
             if (!line.empty() && line.back() == '\r') {
                 line.pop_back();
             }
@@ -100,8 +107,9 @@ namespace {
             if (line.empty()) continue;
 
             // 只处理 "data:" 前缀。兼容 "data: {...}" 和 "data:{...}"。
-            if (line.rfind("data:", 0) == 0) {
-                std::string data = line.substr(5);
+            if (line.rfind("data:", 0) == 0) {//从0开始往前找data:，找到最后一个，如果下标是0
+                std::string data = line.substr(5);//从5开始截取子串，抛弃data:
+                //如果data非空且第一个位置是空格，去除空格
                 if (!data.empty() && data.front() == ' ') {
                     data.erase(0, 1);
                 }
@@ -147,6 +155,7 @@ void LLMGateway::init(const GatewayConfig& config) {
     for (auto& [id, entry] : config_.backendRateLimits) {
         rateLimiter_.configureBackend(id, entry.requestsPerSecond, entry.burstSize);
     }
+    //                              每秒最大请求数    瞬间最大并发访问数
     rateLimiter_.configureUserLimit(config_.userRps, config_.userBurst);
 
     // 预创建 gateway_config.backends 中的熔断器。
@@ -176,7 +185,7 @@ void LLMGateway::init(const GatewayConfig& config) {
 CircuitBreaker& LLMGateway::getCircuitBreaker(const std::string& backendId) {
     std::lock_guard<std::mutex> lock(cbMutex_);
     // try_emplace 在 map 节点内原地构造，避免移动 mutex
-    auto [it, inserted] = circuitBreakers_.try_emplace(backendId);
+    auto [it, inserted] = circuitBreakers_.try_emplace(backendId);//it是指向熔断器这个map对象，inserted是bool值
     if (inserted) {
         it->second.setBackendId(backendId);
         it->second.configure(config_.cbFailureThreshold,
@@ -199,7 +208,7 @@ CircuitBreaker& LLMGateway::getCircuitBreaker(const std::string& backendId) {
 std::string LLMGateway::executeHttp(const std::string& url,
                                     const std::string& apiKey,
                                     const std::string& requestBody) {
-    CURL* curl = curl_easy_init();
+    CURL* curl = curl_easy_init();//创建 curl 句柄，失败（极少，通常是内存不足）抛 BackendException
     if (!curl) {
         throw BackendException("curl_easy_init() failed");
     }
@@ -211,35 +220,36 @@ std::string LLMGateway::executeHttp(const std::string& url,
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, config_.connectTimeoutMs);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, config_.requestTimeoutMs);
 
-    // 设置 URL
+    // 设置 URL 请求地址
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
 
     // 当前后端统一按 Bearer Token + JSON 请求体发送。
     std::string authHeader = "Authorization: Bearer " + apiKey;
+    //构造新的请求头
     headers = curl_slist_append(headers, authHeader.c_str());
     headers = curl_slist_append(headers, "Content-Type: application/json");
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
 
     // requestBody 已经由上层 json.dump() 生成；这里不再修改内容。
     curl_easy_setopt(curl, CURLOPT_POSTFIELDS, requestBody.c_str());
-    curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, (long)requestBody.size());
+    curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, (long)requestBody.size());//显示设置长度避免\0截断
 
     // 非流式接口把完整响应体收集到 readBuffer，返回后再解析 JSON。
-    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curlWriteCallback);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &readBuffer);
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curlWriteCallback);//curl 每收到一段响应体就调这个函数。
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &readBuffer);//设置传给回调函数的上下文参数（回调里会往这个 readBuffer 追加数据）
 
     // curl_easy_perform 会阻塞当前业务线程，直到请求完成、超时或失败。
     CURLcode res = curl_easy_perform(curl);
 
     // HTTP 状态码必须在 curl_easy_cleanup 之前读取。
     long httpCode = 0;
-    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);//读HTTP状态码存入httpcode
 
     // 先释放 curl 资源，再把错误转换成网关异常。
-    curl_slist_free_all(headers);
-    curl_easy_cleanup(curl);
+    curl_slist_free_all(headers);//释放头链表
+    curl_easy_cleanup(curl);//释放curl句柄
 
-    if (res != CURLE_OK) {
+    if (res != CURLE_OK) {//如果传输层失败
         const char* errStr = curl_easy_strerror(res);
         if (res == CURLE_OPERATION_TIMEDOUT) {
             throw TimeoutException(
@@ -290,7 +300,7 @@ void LLMGateway::executeHttpStreaming(const std::string& url,
     // 追加策略指定的额外 header（如 RAG 的 X-DashScope-SSE）
     for (const auto& h : extraHeaders) {
         std::string headerLine = h.first + ": " + h.second;
-        headers = curl_slist_append(headers, headerLine.c_str());
+        headers = curl_slist_append(headers, headerLine.c_str());//把 (key, value) 拼成 "key: value" 字符串，再追加到 curl 的头链表里
     }
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
 
@@ -299,7 +309,7 @@ void LLMGateway::executeHttpStreaming(const std::string& url,
 
     // 关键：使用流式写回调。后端每推送一批字节，curl 都可能立刻进入回调。
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, streamingWriteCallback);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA,     &ctx);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA,     &ctx);//把 &ctx 存进 curl 句柄，把回调的数据写入ctx
 
     CURLcode res = curl_easy_perform(curl);
 
@@ -359,8 +369,9 @@ bool LLMGateway::tryBackend(const BackendConfig& backend,
     //    但实际模型名不同，所以只在 payload 原本有 "model" 字段时替换它。
     //    RAG 这类没有 "model" 字段的请求体不会被这里改写。
     json reqBody = payload;
+    //如果后端模型名不为空且请求体包含model，设置请求体模型
     if (!backend.modelName.empty() && reqBody.contains("model")) {
-        reqBody["model"] = backend.modelName;
+        reqBody["model"] = backend.modelName;//实际要用的模型
     }
     std::string requestStr = reqBody.dump();
 
@@ -368,6 +379,7 @@ bool LLMGateway::tryBackend(const BackendConfig& backend,
     CircuitBreaker& cb = getCircuitBreaker(backend.id);
     auto permit = cb.allowRequest();
     if (!permit) {
+        //如果熔断
         std::cout << "[LLMGateway] Backend " << backend.id
                   << " circuit not allowing request" << std::endl;
         return false;
@@ -379,7 +391,7 @@ bool LLMGateway::tryBackend(const BackendConfig& backend,
     try {
         std::string responseBody = executeHttp(backend.apiUrl, backend.apiKey, requestStr);
 
-        long long elapsed = nowMs() - startMs;
+        long long elapsed = nowMs() - startMs;//耗时
 
         result.body         = std::move(responseBody);
         result.backendId    = backend.id;
@@ -388,26 +400,44 @@ bool LLMGateway::tryBackend(const BackendConfig& backend,
 
         return true;
 
-    } catch (const BackendHttpException& e) {
+    }     // ── 捕获 HTTP 状态码错误（如 401、429、500）──
+    catch (const BackendHttpException& e) {
+        // 1. 判断这个错误是否代表后端“真的病了”（例如限流、宕机、未知错误）
         if (e.countsForCircuitBreaker()) {
+            // 是可用性故障：给熔断器记一次失败，累计多了就会断开
             cb.reportFailure(*permit);
         } else {
-            // 非可用性错误证明后端可达，不应占住 HALF_OPEN 探活名额。
+            // 非可用性故障（例如 400 参数错、401 Key 填错）：
+            // 这证明后端服务器是活着的、能正常通信的。
+            // 必须上报成功，以释放 HALF_OPEN（半开）状态的探活名额，
+            // 否则后端会一直被误熔断。
             cb.reportSuccess(*permit);
         }
+
+        // 2. 打印详细日志，包含后端 ID、HTTP 状态码、错误分类
         std::cout << "[LLMGateway] " << backend.id
                   << " failed (http=" << e.statusCode()
                   << ", class=" << backendErrorClassName(e.errorClass()) << ")"
                   << std::endl;
+
+        // 3. 判断这个错误要不要尝试下一个（Fallback）备用后端
+        //    如果是用户自己的错（比如传错了参数），换哪个后端都会错，直接往上抛
         if (!e.shouldTryFallback()) {
             throw;
         }
+        // 如果是后端不可用，或者限流，则返回 false，让网关去试下一个备用后端
         return false;
-    } catch (const GatewayException&) {
-        // 网络/超时/解析类网关异常仍视为后端可用性失败。
+    } 
+    
+    // ── 捕获网关异常（如网络断开、连接超时、解析失败）──
+    catch (const GatewayException&) {
+        // 网络不通、超时，绝对属于后端可用性灾难，直接给熔断器记大过一次
         cb.reportFailure(*permit);
+
         std::cout << "[LLMGateway] " << backend.id
                   << " failed (gateway exception)" << std::endl;
+        
+        // 同样返回 false，告诉外层：“这个后端没救了，赶紧去试 Fallback 吧”
         return false;
     }
 }
@@ -422,13 +452,14 @@ bool LLMGateway::tryBackend(const BackendConfig& backend,
 // 注意：这里返回的是原始响应 JSON，具体从 choices/output 中取文本由 AIStrategy 完成。
 // ============================================================================
 
-json LLMGateway::call(const std::string& modelId,
-                      const json&        payload,
-                      const std::string& primaryUrl,
-                      const std::string& primaryKey,
+json LLMGateway::call(const std::string& modelId,//模型id
+                      const json&        payload,//json请求
+                      const std::string& primaryUrl,//网址
+                      const std::string& primaryKey,//api key
                       int                userId) {
     // 未初始化或禁用：直通模式。仍然使用 executeHttp 的超时和 HTTP 错误检查，
     // 但不做用户/后端限流、熔断和 fallback。
+    //直通模式：未初始化或关闭了网关
     if (!initialized_ || !config_.enabled) {
         std::string body = executeHttp(primaryUrl, primaryKey, payload.dump());
         try {
@@ -446,6 +477,7 @@ json LLMGateway::call(const std::string& modelId,
     primary.id        = modelId;
     primary.apiUrl    = primaryUrl;
     primary.apiKey    = primaryKey;
+    //如果有就不变，无则为空
     primary.modelName = "";  // 主后端不修改 payload，策略已经放入正确模型名/请求格式。
 
     // 3. 尝试主后端。主后端成功返回 HTTP body 后，这里再解析成 JSON。
@@ -464,7 +496,7 @@ json LLMGateway::call(const std::string& modelId,
     }
 
     // 4. 尝试 fallback 链。fallback 后端必须定义在 gateway_config.backends 中。
-    auto routeIt = config_.routing.find(modelId);
+    auto routeIt = config_.routing.find(modelId);//去配置里查这个 modelId 有没有配置降级列表（vector容器）
     if (routeIt != config_.routing.end()) {
         for (const auto& fbId : routeIt->second) {
             auto beIt = config_.backends.find(fbId);

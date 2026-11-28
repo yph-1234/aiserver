@@ -103,7 +103,7 @@ private:
 	/*
 	用户会话上下文仓库：unordered_map<userId, unordered_map<sessionId, AIHelper>>，保存每个用户的每个会话对应的 
 	AIHelper（内含对话历史 messages 和策略），用于 AI 聊天时按 userId + sessionId 找回对话上下文。
-	*/
+	*/                 //用户id                     //会话id             //会话实例
 	std::unordered_map<int, std::unordered_map<std::string,std::shared_ptr<AIHelper> > > chatInformation;
 	std::mutex	mutexForChatInformation;
 	/*

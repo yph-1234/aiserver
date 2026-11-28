@@ -6,7 +6,7 @@ void ChatRegisterHandler::handle(const http::HttpRequest& req, http::HttpRespons
     try
     {
         // body(json格式)
-        json parsed = json::parse(req.getBody());
+        json parsed = json::parse(req.getBody());//解析json格式
         std::string username = parsed["username"];
         std::string password = parsed["password"];
 

@@ -37,7 +37,7 @@ void ChatSendHandler::handle(const http::HttpRequest& req, http::HttpResponse* r
             if (j.contains("question")) userQuestion = j["question"];
             if (j.contains("sessionId")) sessionId = j["sessionId"];
             modelType = j.contains("modelType") ? j["modelType"].get<std::string>() : StrategyFactory::instance().getDefaultModel();
-            enableTools = j.value("enableTools", true);
+            enableTools = j.value("enableTools", true);//从 JSON 对象里取 "enableTools" 字段的值，取不到就用默认值 true
         }
 
         // 标记异步处理，不在 muduo I/O 线程中阻塞
@@ -45,16 +45,17 @@ void ChatSendHandler::handle(const http::HttpRequest& req, http::HttpResponse* r
         auto conn = resp->getConnection();
 
         // 捕获必要数据（值拷贝，确保生命周期安全）
-        server_->getBusinessPool()->enqueue([this, conn, userId, username, sessionId, userQuestion, modelType, enableTools]() {
+        // 把一次对话处理丢到业务线程池，让 I/O 线程立即返回、不阻塞
+        server_->getBusinessPool()->enqueue([this, conn, userId, username, sessionId, userQuestion, modelType, enableTools]() {//这个是服务器持有的业务线程池
             try {
                 // 获取当前会话的实例
                 std::shared_ptr<AIHelper> AIHelperPtr; // 创建一个实例
                 {
                     std::lock_guard<std::mutex> lock(server_->mutexForChatInformation);
-
-                    auto& userSessions = server_->chatInformation[userId];
-
-                    if (userSessions.find(sessionId) == userSessions.end()) {
+                    // 根据用户id拿到会话                                                              //userId
+                    auto& userSessions = server_->chatInformation[userId]; //一个用户可能有多个会话         └─ sessionId A -> AIHelper
+                    // 根据会话id找到对应的会话实例，如果没有创建一个新的会话实例                                 sessionId B -> AIHelper   
+                    if (userSessions.find(sessionId) == userSessions.end()) {                        //      sessionId C -> AIHelper
 
                         userSessions.emplace( 
                             sessionId,
@@ -63,7 +64,7 @@ void ChatSendHandler::handle(const http::HttpRequest& req, http::HttpResponse* r
                     }
                     AIHelperPtr = userSessions[sessionId]; // 将实例绑定至这个会话id上
                 }
-                http::HttpResponse::sendSSEHeaders(conn);
+                http::HttpResponse::sendSSEHeaders(conn);//流式响应头                                  //回调函数，每来一个token就调用一次
                 AIHelperPtr->chat(userId, username, sessionId, userQuestion, modelType, enableTools, [conn](const std::string& chunk){
                         try{
                             if(!chunk.empty()){
