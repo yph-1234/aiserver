@@ -12,6 +12,7 @@ class TokenBucket {
 public:
     // rate: 每秒补充的令牌数  burst: 桶容量上限
     // 速率设置10，上限设置5是为了强制请求排队，即最高并发只能有5个请求打向后端LLM
+    //          每秒最大请求速率     最大瞬时并发请求数         
     TokenBucket(double rate = 10.0, double burst = 5.0); 
 
     // 尝试消费 1 个令牌，成功返回 true，当请求被放行则需要消耗一个令牌

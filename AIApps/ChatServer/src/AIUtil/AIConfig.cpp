@@ -2,16 +2,17 @@
 
 // 从配置文件加载 AI 配置（提示模板和工具列表）
 bool AIConfig::loadFromFile(const std::string& path) {
-    std::ifstream file(path);
+    std::ifstream file(path);//打开文件
     if (!file.is_open()) {
         std::cerr << "[AIConfig] 无法打开配置文件: " << path << std::endl;
         return false;
     }
 
     json j;
-    file >> j;
+    file >> j;//读取文件内容，解析成json格式
 
     // 解析提示模板
+    //不包含prompt_template或包含但不是键值对
     if (!j.contains("prompt_template") || !j["prompt_template"].is_string()) {
         std::cerr << "[AIConfig] 缺少 prompt_template 字段" << std::endl;
         return false;
@@ -22,10 +23,11 @@ bool AIConfig::loadFromFile(const std::string& path) {
     if (j.contains("tools") && j["tools"].is_array()) {
         for (auto& tool : j["tools"]) {
             AITool t;
-            t.name = tool.value("name", "");
-            t.desc = tool.value("desc", "");
+            t.name = tool.value("name", "");//取工具名，无则为空
+            t.desc = tool.value("desc", "");//取描述，无则为空
             // 解析工具参数
-            if (tool.contains("params") && tool["params"].is_object()) {
+            if (tool.contains("params") && tool["params"].is_object()) {//包含参数且是键值对
+                //        string  Param
                 for (auto& [key, val] : tool["params"].items()) {
                     AITool::Param param;
                     if (val.is_object()) {
@@ -66,34 +68,36 @@ std::string AIConfig::buildToolList() const {
         // 添加工具描述
         oss << ") - " << t.desc << "\n";
     }
-    return oss.str();
+    return oss.str();//get_weather(city:string(必填)) - 查询指定城市的实时天气
 }
 
 // 根据用户输入和配置构建完整的提示文本
 std::string AIConfig::buildPrompt(const std::string& userInput) const {
-    std::string result = promptTemplate_;
+    std::string result = promptTemplate_;   
     // 替换模板中的占位符 {user_input}
-    result = std::regex_replace(result, std::regex("\\{user_input\\}"), userInput);
+    result = std::regex_replace(result, std::regex("\\{user_input\\}"), userInput);//把模板result里的 {user_input} 占位符，替换成用户真实输入
     // 替换模板中的占位符 {tool_list}
     result = std::regex_replace(result, std::regex("\\{tool_list\\}"), buildToolList());
     return result;
 }
 
 std::optional<json> AIConfig::extractJsonObject(const std::string& response) const {
+    //外层循环：负责“找起点”。一旦找到了 {（位置记为 start），start 就定在这里不往后走了。
     for (size_t start = 0; start < response.size(); ++start) {
-        if (response[start] != 123) continue;
+        if (response[start] != 123) continue;//如果开头不为{就下一个
 
-        int depth = 0;
-        bool inString = false;
-        bool escaped = false;
+        int depth = 0;//用来记录进入了几个{}，当depth再次为0时，说明出了所有的{}，结束了
+        bool inString = false;//是否在字符串里面
+        bool escaped = false;//是否转义
+        //内层循环：负责“找终点”。从 start 开始往后扫，利用 depth 找与它匹配的 }。
         for (size_t pos = start; pos < response.size(); ++pos) {
             const char ch = response[pos];
             if (inString) {
                 if (escaped) {
                     escaped = false;
-                } else if (ch == 92) {
+                } else if (ch == 92) {//  是//
                     escaped = true;
-                } else if (ch == 34) {
+                } else if (ch == 34) {//  “
                     inString = false;
                 }
                 continue;
@@ -103,8 +107,10 @@ std::optional<json> AIConfig::extractJsonObject(const std::string& response) con
                 inString = true;
             } else if (ch == 123) {
                 ++depth;
-            } else if (ch == 125 && --depth == 0) {
+            } else if (ch == 125 && --depth == 0) {//  是}
+                //解析：找到匹配的 }（位置记为 pos）后，截取 response.substr(start, pos - start + 1)，这刚好是一个完整的 {...} 块，然后尝试解析。
                 json candidate = json::parse(response.substr(start, pos - start + 1), nullptr, false);
+                //是合法json且是键值对形式
                 if (!candidate.is_discarded() && candidate.is_object()) {
                     return candidate;
                 }
@@ -143,9 +149,9 @@ bool AIConfig::validateArgs(const AITool& tool, const json& args, std::string& e
             return false;
         }
     }
-
+    //args.items() 是 nlohmann::json 库提供的一个方法，用来遍历 JSON 对象（也就是键值对集合）里的所有内容。
     for (auto& [name, value] : args.items()) {
-        (void)value;
+        (void)value;//没有用到这个
         if (tool.params.find(name) == tool.params.end()) {
             error = "不支持的工具参数: " + name;
             return false;
@@ -153,7 +159,7 @@ bool AIConfig::validateArgs(const AITool& tool, const json& args, std::string& e
     }
     return true;
 }
-
+//从大模型杂乱的返回文本中“抠”出 JSON，解析出工具名和参数，并调用 validateArgs 做完安检后，打包成结构化的结果。
 ToolCallParseResult AIConfig::parseAndValidateToolCall(const std::string& response) const {
     ToolCallParseResult result;
     result.call.rawResponse = response;
@@ -168,16 +174,19 @@ ToolCallParseResult AIConfig::parseAndValidateToolCall(const std::string& respon
     bool inferredToolCall = false;
     if (root->contains("tool_calls")) {
         const auto& calls = (*root)["tool_calls"];
+        //如果不是[]或者不止一个工具或者不是键值对
         if (!calls.is_array() || calls.size() != 1 || !calls[0].is_object()) {
             result.error = "tool_calls 必须且只能包含一个对象";
             return result;
         }
+        //包含function且是键值对为格式一否则格式二直接返回calls[0]
         decision = calls[0].contains("function") && calls[0]["function"].is_object()
             ? calls[0]["function"] : calls[0];
         inferredToolCall = true;
+    //格式三
     } else if (root->contains("function_call") && (*root)["function_call"].is_object()) {
         decision = (*root)["function_call"];
-        inferredToolCall = true;
+        inferredToolCall = true;//用工具
     }
 
     bool needTool = inferredToolCall;
@@ -213,12 +222,14 @@ ToolCallParseResult AIConfig::parseAndValidateToolCall(const std::string& respon
     }
 
     json rawArgs = json::object();
+    //提取参数
     for (const char* key : {"args", "arguments", "parameters"}) {
         if (decision.contains(key)) {
             rawArgs = decision[key];
             break;
         }
     }
+    //解析为json格式
     if (rawArgs.is_string()) {
         rawArgs = json::parse(rawArgs.get<std::string>(), nullptr, false);
     }
@@ -232,6 +243,7 @@ ToolCallParseResult AIConfig::parseAndValidateToolCall(const std::string& respon
         result.error = "工具不在配置白名单中: " + result.call.toolName;
         return result;
     }
+    //校验参数、类型
     if (!validateArgs(*tool, rawArgs, result.error)) {
         return result;
     }

@@ -6,7 +6,7 @@
 // curl 写回调与本文件私有辅助函数
 // ============================================================================
 
-namespace {              // 当前收到的数据地址  每个数据单元的大小  数据单元的数量  用户自定义指针，通常指向 std::string
+namespace {        // 当前收到的数据地址  每个数据单元的大小  数据单元的数量  用户自定义指针，通常指向 std::string
     size_t curlWriteCallback(void* contents, size_t size, size_t nmemb, void* userp) {
         size_t total = size * nmemb;    // 当前这次回调收到的总字节数
         //强转为string，将本次收到的数据追加到 response 中（total个）
@@ -85,7 +85,7 @@ namespace {              // 当前收到的数据地址  每个数据单元的�
     };
 
     size_t streamingWriteCallback(void* contents, size_t size, size_t nmemb, void* userp) {
-        auto* ctx = static_cast<StreamContext*>(userp);//强转为StreamContext
+        auto* ctx = static_cast<StreamContext*>(userp);//强转成StreamContext拿到chunk、buffer、raw
         size_t total = size * nmemb;//一次加入的字节数
 
         ctx->raw.append(static_cast<char*>(contents), total);//写入raw
@@ -186,6 +186,8 @@ CircuitBreaker& LLMGateway::getCircuitBreaker(const std::string& backendId) {
     std::lock_guard<std::mutex> lock(cbMutex_);
     // try_emplace 在 map 节点内原地构造，避免移动 mutex
     auto [it, inserted] = circuitBreakers_.try_emplace(backendId);//it是指向熔断器这个map对象，inserted是bool值
+    // 如果 backendId 不存在：原地构造一个默认 CircuitBreaker，inserted = true
+    // 如果 backendId 已存在：不构造、不覆盖，inserted = false
     if (inserted) {
         it->second.setBackendId(backendId);
         it->second.configure(config_.cbFailureThreshold,
@@ -334,7 +336,7 @@ void LLMGateway::executeHttpStreaming(const std::string& url,
     if (httpCode >= 400) {
         throw makeBackendHttpException(httpCode, ctx.raw);
     }
-
+    // 这里有一个问题，只有第一次流式数据发送时就出现错误才会触发，如果前面已经发过了数据，ctx.sawData为ture就进不去了
     // 状态码 200 但整个响应没有任何 data: 行：通常说明后端返回了普通 JSON 错误，
     // 或者上层没有正确打开流式参数。这里主动报错，避免前端只看到空白回答。
     if (!ctx.sawData && !ctx.raw.empty()) {
@@ -377,7 +379,7 @@ bool LLMGateway::tryBackend(const BackendConfig& backend,
 
     // 3. 熔断器检查：permit 将本次请求绑定到放行时的状态机周期。
     CircuitBreaker& cb = getCircuitBreaker(backend.id);
-    auto permit = cb.allowRequest();
+    auto permit = cb.allowRequest();//如果熔断拿到的是nullptr，否则是代数
     if (!permit) {
         //如果熔断
         std::cout << "[LLMGateway] Backend " << backend.id
@@ -484,12 +486,12 @@ json LLMGateway::call(const std::string& modelId,//模型id
     GatewayResult result;
     if (tryBackend(primary, payload, userId, result)) {
         try {
-            json parsed = json::parse(result.body);
+            json parsed = json::parse(result.body);//返回的 body 是不是合法 JSON？
             getCircuitBreaker(modelId).reportSuccess(result.circuitPermit);
             std::cout << "[LLMGateway] " << result.backendId
                       << " OK (" << result.latencyMs << "ms)" << std::endl;
             return parsed;
-        } catch (...) {
+        } catch (...) {// body 不是合法 JSON -> 走这里
             // HTTP 成功但 JSON 解析失败，也视为该后端失败，继续 fallback。
             getCircuitBreaker(modelId).reportFailure(result.circuitPermit);
         }

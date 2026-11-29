@@ -14,14 +14,14 @@
 
 // 结构体：单个工具信息
 struct AITool {
-    std::string name;  // 工具名称
-    struct Param {
-        std::string type;
-        bool required = false;
-        std::string description;
-    };
-    std::unordered_map<std::string, Param> params;
-    std::string desc;  // 工具描述
+    std::string name;  // 工具名称                                            // "name": "get_weather",
+    struct Param {                                                           //"params": {
+        std::string type;                                                    // "city": {
+        bool required = false;                                               //"type": "string",
+        std::string description;//某个参数是什么意思--"城市名称，如：北京、上海" //"required": true,
+    };                                                                       //"description": "城市名称，如：北京、上海"}
+    std::unordered_map<std::string, Param> params;                           //}
+    std::string desc;  // 工具描述--"查询指定城市的实时天气"                    //"desc": "查询指定城市的实时天气", 
 };
 // 结构体：AI 响应中工具调用结果
 struct AIToolCall {

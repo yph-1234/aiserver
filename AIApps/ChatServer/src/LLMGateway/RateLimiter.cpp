@@ -11,7 +11,7 @@ TokenBucket::TokenBucket(double rate, double burst)
 // 填充令牌桶，被动填充，而非定时填充，当请求到来时先填充令牌桶，再取走令牌
 void TokenBucket::refill() {
     long long now = nowMs();
-    long long elapsed = now - lastRefillMs_;
+    long long elapsed = now - lastRefillMs_;//现在-上次补充时间
     if (elapsed <= 0) return;
 
     // 按时间比例补充令牌
@@ -22,7 +22,7 @@ void TokenBucket::refill() {
 // 请求到来，尝试消费
 bool TokenBucket::tryConsume() {
     std::lock_guard<std::mutex> lock(mutex_);
-    refill();
+    refill();//是否可以补充
     if (tokens_ >= 1.0) {
         tokens_ -= 1.0;
         return true;
@@ -47,9 +47,9 @@ void RateLimiter::configureBackend(const std::string& backendId, double rps, dou
     if (it != backendBuckets_.end()) {
         it->second.setRate(rps, burst);
     } else {
-        backendBuckets_.emplace(std::piecewise_construct,
-                                std::forward_as_tuple(backendId),
-                                std::forward_as_tuple(rps, burst));
+        backendBuckets_.emplace(std::piecewise_construct,//告诉 emplace：我的参数要分段用
+                                std::forward_as_tuple(backendId),//传给 key 的构造参数
+                                std::forward_as_tuple(rps, burst));//传给 value 的构造参数
     }
 }
 // 用户限流配置

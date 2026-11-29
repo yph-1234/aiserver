@@ -54,17 +54,17 @@ private:
 
     mutable std::mutex mutex_;
 
-    int       failureThreshold_       = 5;
-    long long failureResetTimeoutMs_  = 10000;
-    long long recoveryTimeoutMs_      = 30000;
-    int       halfOpenMaxCalls_       = 2;
-    int       successThreshold_       = 2;
+    int       failureThreshold_       = 5;//失败阈值，失败五次就熔断
+    long long failureResetTimeoutMs_  = 10000;//失败计数重置时间，如果两次失败之间间隔超过 10 秒，失败计数清零。
+    long long recoveryTimeoutMs_      = 30000;//熔断冷却时间，30s后，open进入HALF_OPEN状态
+    int       halfOpenMaxCalls_       = 2;//最大试探数
+    int       successThreshold_       = 2;//恢复成功阈值，连续试探成功数
 
     CircuitState state_               = CircuitState::CLOSED;
-    Permit       generation_          = 0;
-    int          consecutiveFailures_ = 0;
-    long long    openedTimeMs_        = 0;
-    int          halfOpenCalls_       = 0;
-    int          halfOpenSuccesses_   = 0;
-    long long    lastFailureTimeMs_   = 0;
+    Permit       generation_          = 0;   // 当前周期版本号，每次状态切换时都会加一
+    int          consecutiveFailures_ = 0;   // 连续失败计数
+    long long    openedTimeMs_        = 0;   // 进入 OPEN 状态的时间戳
+    int          halfOpenCalls_       = 0;   // 半开状态已放行的试探请求数
+    int          halfOpenSuccesses_   = 0;   // 半开状态连续成功次数
+    long long    lastFailureTimeMs_   = 0;   // 上次失败的时间戳
 };
