@@ -24,14 +24,14 @@ void AIHelper::setStrategy(std::shared_ptr<AIStrategy> strat) {
 // 添加一条用户消息
 void AIHelper::addMessage(int userId,const std::string& userName, bool is_user,const std::string& userInput, std::string sessionId) {
     auto now = std::chrono::system_clock::now();//当前时间
-    auto duration = now.time_since_epoch();//纪元到现在的时长---一个非常大的数
+    auto duration = now.time_since_epoch();//纪元到现在的时长----一个非常大的数
     auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(duration).count();// 转成整数
     // mutex_ 由调用方（chat）持有，此处不再重复加锁
     messages.push_back({ userInput,ms });
     //消息队列异步入库
     pushMessageToMysql(userId, userName, is_user, userInput, ms, sessionId);
 }
-// 回复消息
+// 恢复消息
 void AIHelper::restoreMessage(const std::string& userInput,long long ms) {
     std::lock_guard<std::mutex> lock(mutex_);
     messages.push_back({ userInput,ms });
@@ -240,6 +240,8 @@ std::vector<std::pair<std::string, long long>> AIHelper::GetMessages() {
 
 
 // 内部方法：通过网关执行 HTTP 请求，返回原始 JSON
+// executeCurl 是 AIHelper 和 LLMGateway 之间的桥：把 strategy 准备好的 payload（完整请求体）、
+// API 地址、key、用户 ID、模型类型交给网关
 json AIHelper::executeCurl(const json& payload, int userId, const std::string& modelType) {
     std::cout << "[AIHelper] request via gateway, model=" << modelType
               << " url=" << strategy->getApiUrl() << std::endl;

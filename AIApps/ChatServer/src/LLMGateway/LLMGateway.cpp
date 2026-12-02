@@ -9,7 +9,7 @@
 namespace {        // 当前收到的数据地址  每个数据单元的大小  数据单元的数量  用户自定义指针，通常指向 std::string
     size_t curlWriteCallback(void* contents, size_t size, size_t nmemb, void* userp) {
         size_t total = size * nmemb;    // 当前这次回调收到的总字节数
-        //强转为string，将本次收到的数据追加到 response 中（total个）
+        // 把 userp 强转为 std::string*，将本次收到的 total 个字节追加到该字符串末尾
         static_cast<std::string*>(userp)->append(static_cast<char*>(contents), total);
         return total;
     }
@@ -38,7 +38,7 @@ namespace {        // 当前收到的数据地址  每个数据单元的大小  
                 //如果错误是string格式直接返回
                 if (err.is_string()) return err.get<std::string>();
             }
-            //如果不包含err且包含message且是string格式，返回message
+            //如果不包含err但包含message且是string格式，返回message
             if (j.contains("message") && j["message"].is_string()) {
                 return j["message"].get<std::string>();
             }
@@ -227,7 +227,7 @@ std::string LLMGateway::executeHttp(const std::string& url,
 
     // 当前后端统一按 Bearer Token + JSON 请求体发送。
     std::string authHeader = "Authorization: Bearer " + apiKey;
-    //构造新的请求头
+    // 构造新的请求头
     headers = curl_slist_append(headers, authHeader.c_str());
     headers = curl_slist_append(headers, "Content-Type: application/json");
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
