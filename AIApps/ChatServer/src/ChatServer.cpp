@@ -138,7 +138,7 @@ void ChatServer::readDataFromMySQL() {
         //记录“这个用户有哪些会话”
         sessionsIdsMap[user_id].push_back(session_id);
 
-        恢复消息到 AIHelper
+        //恢复消息到 AIHelper
         helper->restoreMessage(content, ts);//把这条消息的内容和时间戳恢复进 AIHelper 的 messages 列表
     }
 
